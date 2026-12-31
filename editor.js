@@ -34,6 +34,8 @@
   let tool='add', shape='block', dims=[1,1,1], linked=false, fillMode='layer', color=colors[0], vox=new VoxelStore(), selected=new Set(), undoStack=[], redoStack=[], busy=false, cancelled=false;
   let yaw=.72, pitch=.52, zoom=1, target=[0,4,0], hover=null, drag=null, faces=[], frame=0, W=1,H=1, scale=1, basis, previewAnchor=null, pinned=false, lineStart=null, lineEnd=null, rotationPivot=null;
   let clipboard=null,pasteState=null,mirrorOn=false,mirrorAxis=0,mirrorPlane=0;
+  const SELECTION_DEBOUNCE_MS=350;
+  let lastSelectionAt=-Infinity;
   const key=(x,y,z)=>x+','+y+','+z;
   const pos=k=>k.split(',').map(Number);
   function* pointsOf(keys){for(const k of keys)yield pos(k);}
@@ -90,7 +92,7 @@
     }
     target=[0,4,0];zoom=1;yaw=.72;pitch=.52;previewAnchor=null;
   }
-  function setTool(t){tool=t;hover=null;previewAnchor=null;pinned=false;lineStart=null;lineEnd=null;pasteState=null;rotationPivot=null;renderUI();invalidate();}
+  function setTool(t){tool=t;lastSelectionAt=-Infinity;hover=null;previewAnchor=null;pinned=false;lineStart=null;lineEnd=null;pasteState=null;rotationPivot=null;renderUI();invalidate();}
   function placementUI(){$('placement').hidden=!pinned;}
   async function commitPoints(points,volume,fitAfter=true){
     if(busy)return;
@@ -718,8 +720,15 @@
   function coords(e){const r=$('canvas').getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top];}
   const canvas=$('canvas');
   canvas.addEventListener('contextmenu',e=>e.preventDefault());
+  canvas.addEventListener('dblclick',e=>e.preventDefault());
   canvas.addEventListener('pointerdown',e=>{
     if(busy)return;
+    if(tool==='select'&&!pasteState&&e.button===0){
+      const now=performance.now();
+      if(now-lastSelectionAt<SELECTION_DEBOUNCE_MS){
+        lastSelectionAt=now;e.preventDefault();return;
+      }
+    }
     const p=coords(e);canvas.setPointerCapture(e.pointerId);
     if(e.button===2||e.button===1){drag={type:e.button===2?'orbit':'pan',start:p,last:p,yaw,pitch,target:[...target]};return;}
     if(e.button!==0)return;
@@ -846,6 +855,8 @@
       else if(d.shift&&selected.has(d.hit.k))selected.delete(d.hit.k);
       else selected.add(d.hit.k);
     }
+    // Ignore rapid follow-up clicks after a successful selection.
+    if(selected.size&&(area||d.hit))lastSelectionAt=performance.now();
     selectionChanged();status();invalidate();
   }
   function endDrag(){
