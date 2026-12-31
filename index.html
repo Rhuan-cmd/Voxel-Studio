@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Voxel Studio</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><div class="brandmark" id="brandmark"></div><div>Voxel <strong>Studio</strong><small>EDITOR 3D</small></div></div>
+    <div class="project"><span class="project-icon" id="projectIcon"></span><input id="projectName" value="Minha cena" aria-label="Nome do projeto" maxlength="48"><span class="saved-dot" title="Projeto local"></span></div>
+    <div class="top-actions"><button id="undo" title="Desfazer (Ctrl+Z)"></button><button id="redo" title="Refazer (Ctrl+Y)"></button><span class="divider"></span><button id="open" class="quiet">Abrir</button><button id="export" class="quiet" title="Exportar modelo OBJ">OBJ</button><button id="exportVox" class="quiet" title="Exportar modelo MagicaVoxel">VOX</button><button id="save" class="primary">Salvar projeto</button></div>
+    <input id="file" type="file" accept=".json,application/json" hidden>
+  </header>
+  <main class="workspace">
+    <aside class="tools-panel">
+      <div class="section-label">FERRAMENTAS</div>
+      <div id="tools" class="tool-list"></div>
+      <div class="tool-bottom"><button id="resetScene" class="quiet" title="Nova cena"><span class="new-icon">+</span><span class="new-label">Nova cena</span></button></div>
+    </aside>
+    <section class="viewport" id="viewport" aria-label="Área de modelagem 3D">
+      <canvas id="canvas"></canvas>
+      <div class="view-top"><div class="view-pill"><span class="live-dot"></span><span id="detailLabel">Visão 3D</span></div><button id="fit" title="Centralizar cena ou forma fixada (Shift+F)" class="view-button"></button></div>
+      <div class="view-controls"><button id="zoomIn" title="Aproximar">+</button><button id="zoomOut" title="Afastar">−</button></div>
+      <div class="view-hint" id="hint"></div>
+      <button id="stopWork" class="quiet stop-work" hidden>Interromper operação</button>
+      <div class="axis-key" id="axisKey"></div>
+    </section>
+    <aside class="inspector">
+      <div class="inspector-heading"><div><div class="section-label">PROPRIEDADES</div><h1 id="inspectorTitle">Adicionar</h1></div><div class="heading-icon" id="headingIcon"></div></div>
+      <div class="inspector-section" id="shapeSection">
+        <h2>Forma</h2><div id="shapes" class="shape-grid"></div>
+      </div>
+      <div class="inspector-section" id="fillSection" hidden>
+        <h2>Modo de preenchimento</h2>
+        <div class="fill-modes"><button id="fillLayer">Camada</button><button id="fillColor">Cor</button></div>
+        <p class="note" id="fillNote"></p>
+      </div>
+      <div class="inspector-section" id="selectionSection" hidden>
+        <h2>Modo de seleção</h2>
+        <label class="toggle-row">Somente visíveis <input type="checkbox" id="visibleOnly" checked><span class="switch"></span></label>
+        <p class="note">Desative para selecionar também voxels atrás da superfície.</p>
+      </div>
+      <div class="inspector-section" id="positionSection" hidden>
+        <h2>Posição da seleção</h2>
+        <div class="dimensions" id="positionInputs"></div>
+        <p class="note">Coordenadas mínimas da seleção em X, Y e Z.</p>
+        <button id="applyPosition" class="quiet apply-position">Aplicar posição</button>
+      </div>
+      <div class="inspector-section" id="rotateSection" hidden>
+        <h2>Rotacionar seleção</h2>
+        <div id="rotationControls" class="rotation-controls"></div>
+        <p class="note">Gire 90° em torno do centro da seleção.</p>
+      </div>
+      <div class="inspector-section" id="sizeSection">
+        <div class="section-row"><h2>Dimensões</h2><button id="lock" class="mini" title="Alternar proporções"></button></div>
+        <div class="dimensions" id="dimensions"></div><p class="note">Em voxels · sem limite de proporção. Fixe a forma para ajustar pelos puxadores.</p>
+        <div id="placement" class="placement" hidden><button id="confirmShape" class="primary">Confirmar forma</button><button id="cancelShape" class="quiet">Cancelar</button></div>
+      </div>
+      <div class="inspector-section" id="colorSection">
+        <div class="section-row"><h2>Cor</h2><span id="hexLabel" class="hex"></span></div>
+        <div class="palette" id="palette"></div>
+        <label class="custom-color"><input type="color" id="customColor" value="#e99069"><span>Cor personalizada</span></label>
+      </div>
+      <div class="inspector-section">
+        <h2>Visualização</h2>
+        <label class="toggle-row">Grade <input type="checkbox" id="grid" checked><span class="switch"></span></label>
+        <label class="toggle-row">Contornos <input type="checkbox" id="edges" checked><span class="switch"></span></label>
+      </div>
+    </aside>
+  </main>
+  <footer><span id="status">0 voxels</span><span class="footer-help">Arraste com botão direito para orbitar · Roda para zoom</span><span id="selectionStatus">Nenhuma seleção</span></footer>
+  <script src="voxel-store.js"></script>
+  <script src="voxel-fill.js"></script>
+  <script src="voxel-rotate.js"></script>
+  <script src="voxel-visible.js"></script>
+  <script src="vox-format.js"></script>
+  <script src="editor.js"></script>
+</body>
+</html>
