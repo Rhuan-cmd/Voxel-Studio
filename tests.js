@@ -5,6 +5,7 @@ const {encodeVox}=require('./vox-format.js');
 const {layerOnFace,enclosedGround}=require('./voxel-fill.js');
 const {rotatePoint}=require('./voxel-rotate.js');
 const {frontKeysInRect}=require('./voxel-visible.js');
+const {mergeFaces}=require('./voxel-mesh.js');
 const store=new VoxelStore();
 store.set('0,0,0','#ff0000').set('16,0,0','#00ff00');
 const copy=store.clone();
@@ -55,4 +56,12 @@ const visible=frontKeysInRect([{k:'front',points:square(2)},{k:'back',points:squ
 assert.deepEqual([...visible],['front']);
 const partial=frontKeysInRect([{k:'front',points:[[0,0,2],[5,0,2],[5,10,2],[0,10,2]]},{k:'back',points:square(1)}],[0,0,10,10],10,10);
 assert(partial.has('front')&&partial.has('back'));
+const plane=[];
+for(let x=0;x<16;x++)for(let z=0;z<16;z++)plane.push({
+  p:[x,0,z],n:[0,1,0],c:'#ffffff',k:[x,0,z].join(','),
+  verts:[[0,1,0],[0,1,1],[1,1,1],[1,1,0]]
+});
+assert.equal(mergeFaces(plane).length,1);
+const split=mergeFaces(plane,16,new Set(['0,0,0']));
+assert(split.some(f=>f.selected)&&split.some(f=>!f.selected));
 console.log('Testes de armazenamento, VOX, preenchimento e rotação passaram.');

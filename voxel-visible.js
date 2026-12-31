@@ -1,7 +1,7 @@
 (function(root){
   'use strict';
   // Rasterize projected faces at screen-pixel centers to find the front surface.
-  function frontKeysInRect(faces,rect,width,height){
+  function frontKeysInRect(faces,rect,width,height,resolveKey=null){
     const left=Math.max(0,Math.floor(Math.min(rect[0],rect[2]))),right=Math.min(Math.ceil(width),Math.ceil(Math.max(rect[0],rect[2])));
     const top=Math.max(0,Math.floor(Math.min(rect[1],rect[3]))),bottom=Math.min(Math.ceil(height),Math.ceil(Math.max(rect[1],rect[3])));
     const w=right-left,h=bottom-top,result=new Set();
@@ -28,7 +28,11 @@
         }
       }
     });
-    for(const id of owner)if(id)result.add(faces[id-1].k);
+    for(let i=0;i<owner.length;i++){
+      const id=owner[i];if(!id)continue;
+      const f=faces[id-1];
+      result.add(resolveKey?resolveKey(f,left+i%w+.5,top+Math.floor(i/w)+.5):f.k);
+    }
     return result;
   }
   if(typeof module!=='undefined'&&module.exports)module.exports={frontKeysInRect};
