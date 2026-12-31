@@ -270,13 +270,41 @@
   const shadeCache=new Map();
   let cacheStore=null,worldChunks=new Map(),projectedChunks=new Map(),cameraStamp='',faceRevision=-1,renderFactor=1,lodStore=null,lodSource=null,lodRevision=-1,lodFactor=1,pickBins=new Map();
   const BIN=64;
-  function shade(c,n){
-    const f=n[1]>0?1.12:n[1]<0?.57:n[0]!==0?.76:.91, k=c+f;
-    if(!shadeCache.has(k)){const v=parseInt(c.slice(1),16);shadeCache.set(k,'rgb('+[v>>16,(v>>8)&255,v&255].map(a=>Math.min(255,Math.round(a*f))).join(',')+')');}
+  function shade(c,n,highlight=false){
+    const f=n[1]>0?1.12:n[1]<0?.57:n[0]!==0?.76:.91, k=c+f+':'+highlight;
+    if(!shadeCache.has(k)){
+      const v=parseInt(c.slice(1),16),rgb=[v>>16,(v>>8)&255,v&255].map(a=>Math.min(255,Math.round(a*f)));
+      if(highlight){const tint=[255,173,130];for(let i=0;i<3;i++)rgb[i]=Math.round(rgb[i]*.72+tint[i]*.28);}
+      shadeCache.set(k,'rgb('+rgb.join(',')+')');
+    }
     return shadeCache.get(k);
   }
   function path(ctx,points){ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();}
   function line(ctx,a,b,c,width=1){ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.strokeStyle=c;ctx.lineWidth=width;ctx.stroke();}
+  function solidFace(ctx,points,fill){
+    // Cover antialiased polygon seams with the face's own color.
+    path(ctx,points);ctx.fillStyle=fill;ctx.strokeStyle=fill;
+    ctx.lineWidth=1.6;ctx.lineJoin='round';ctx.stroke();ctx.fill();
+  }
+  let previewLayer=null;
+  function drawGhost(ctx,map,opacity,edgeWidth){
+    const list=makeFaces(map);
+    if(!$('edges').checked){
+      const canvas=$('canvas');
+      if(!previewLayer)previewLayer=document.createElement('canvas');
+      if(previewLayer.width!==canvas.width||previewLayer.height!==canvas.height){
+        previewLayer.width=canvas.width;previewLayer.height=canvas.height;
+      }
+      const layer=previewLayer.getContext('2d');
+      layer.setTransform(canvas.width/W,0,0,canvas.height/H,0,0);layer.clearRect(0,0,W,H);
+      for(const f of list)solidFace(layer,f.points,shade(f.c,f.n));
+      ctx.globalAlpha=opacity;ctx.drawImage(previewLayer,0,0,W,H);ctx.globalAlpha=1;
+    }else{
+      ctx.globalAlpha=opacity;
+      for(const f of list){path(ctx,f.points);ctx.fillStyle=shade(f.c,f.n);ctx.fill();ctx.strokeStyle='#ffe1c2';ctx.lineWidth=edgeWidth;ctx.stroke();}
+      ctx.globalAlpha=1;
+    }
+  }
   function makeFaces(map,ghost=false){
     const out=[];
     for(const [k,c] of map){
@@ -362,24 +390,24 @@
     $('detailLabel').textContent=renderFactor===1?'Visão 3D':'Visão 3D · detalhe 1/'+renderFactor;
     for(const f of faces){
       const isSelected=renderFactor===1&&selected.has(f.k);
-      path(ctx,f.points);ctx.fillStyle=shade(f.c,f.n);ctx.fill();
-      if(($('edges').checked&&renderFactor===1)||isSelected){ctx.strokeStyle=isSelected?'#ffb188':'#17191e55';ctx.lineWidth=isSelected?1.8:.75;ctx.stroke();}
+      if(!$('edges').checked||renderFactor!==1){
+        solidFace(ctx,f.points,shade(f.c,f.n,isSelected));
+      }else{
+        path(ctx,f.points);ctx.fillStyle=shade(f.c,f.n);ctx.fill();
+        ctx.strokeStyle=isSelected?'#ffb188':'#17191e55';ctx.lineWidth=isSelected?1.8:.75;ctx.stroke();
+      }
     }
     if(tool==='add'&&previewAnchor){
       if(dims.reduce((a,b)=>a*b,1)<=100000){
         const ghostMap=new Map();for(const p of shapePoints(previewAnchor,dims))ghostMap.set(key(...p),color);
-        ctx.globalAlpha=.58;
-        for(const f of makeFaces(ghostMap,true)){path(ctx,f.points);ctx.fillStyle=shade(color,f.n);ctx.fill();ctx.strokeStyle='#ffe1c2';ctx.lineWidth=1;ctx.stroke();}
-        ctx.globalAlpha=1;
+        drawGhost(ctx,ghostMap,.58,1);
       }else drawBox(ctx,previewAnchor,dims);
       if(pinned)drawHandles(ctx,previewAnchor,dims);
     } else if(tool==='line'&&lineEnd){
       const start=lineStart||lineEnd,steps=lineLength(start,lineEnd);
       if(steps<20000){
         const ghost=new Map();for(const p of linePoints(start,lineEnd))ghost.set(key(...p),color);
-        ctx.globalAlpha=.7;
-        for(const f of makeFaces(ghost)){path(ctx,f.points);ctx.fillStyle=shade(color,f.n);ctx.fill();ctx.strokeStyle='#ffe1c2';ctx.lineWidth=.8;ctx.stroke();}
-        ctx.globalAlpha=1;
+        drawGhost(ctx,ghost,.7,.8);
       }else line(ctx,project(start.map(v=>v+.5)),project(lineEnd.map(v=>v+.5)),'#ffad82',3);
     } else if((tool==='move'||tool==='select')&&selected.size){
       const b=bounds(pointsOf(selected));if(b){drawBox(ctx,b.min,b.size);if(tool==='move')drawMoveHandles(ctx,b.min,b.size);}
