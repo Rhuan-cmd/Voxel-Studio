@@ -15,6 +15,7 @@ Abra `index.html` no navegador. A cena inicial é um exemplo editável. Use **No
 - O botão de cadeado mantém as proporções durante o ajuste das dimensões.
 - **Remover (R)** e **Pintar (P)** funcionam com clique ou arraste.
 - **Selecionar (S)** permite clicar em um voxel ou arrastar um retângulo. **Somente visíveis** seleciona as superfícies à frente e vem ativado. Desative para incluir voxels ocultos cujos centros estejam no retângulo. Shift adiciona à seleção, Ctrl ou Cmd retira. Delete remove a seleção.
+- Em **Modo de seleção**, escolha **Camada inteira** ou **Camada por cor**. Defina o eixo X, Y ou Z e clique em um voxel. O primeiro modo seleciona todos os voxels na coordenada daquele eixo. O segundo seleciona apenas os da mesma cor nessa coordenada, inclusive os ocultos.
 - Em **Posição da seleção**, altere X, Y e Z e clique em **Aplicar posição**. As coordenadas representam o canto mínimo da seleção. A movimentação é bloqueada se atingir voxels fora dela.
 - Com uma seleção ativa, use **Rotacionar seleção** no painel de propriedades para girar ±90° em X, Y ou Z. O centro de rotação é ajustado à grade voxel. A rotação é bloqueada se atingir voxels fora da seleção e pode ser desfeita com Ctrl+Z.
 - **Mover (M)** permite arrastar no plano horizontal ou usar os puxadores X, Y e Z.

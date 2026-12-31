@@ -40,8 +40,19 @@
       </div>
       <div class="inspector-section" id="selectionSection" hidden>
         <h2>Modo de seleção</h2>
-        <label class="toggle-row">Somente visíveis <input type="checkbox" id="visibleOnly" checked><span class="switch"></span></label>
-        <p class="note">Desative para selecionar também voxels atrás da superfície.</p>
+        <select id="selectionMode" class="selection-mode" aria-label="Modo de seleção">
+          <option value="box">Individual / área</option>
+          <option value="layer">Camada inteira</option>
+          <option value="layerColor">Camada por cor</option>
+        </select>
+        <div id="boxOptions">
+          <label class="toggle-row">Somente visíveis <input type="checkbox" id="visibleOnly" checked><span class="switch"></span></label>
+          <p class="note">Desative para selecionar também voxels atrás da superfície.</p>
+        </div>
+        <div id="layerOptions" hidden>
+          <label class="mirror-field">Eixo da camada <select id="layerAxis"><option value="0">X</option><option value="1" selected>Y</option><option value="2">Z</option></select></label>
+          <p class="note" id="layerNote"></p>
+        </div>
       </div>
       <div class="inspector-section" id="clipboardSection" hidden>
         <h2>Área de transferência</h2>

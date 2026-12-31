@@ -34,6 +34,7 @@
   let tool='add', shape='block', dims=[1,1,1], linked=false, fillMode='layer', color=colors[0], vox=new VoxelStore(), selected=new Set(), undoStack=[], redoStack=[], busy=false, cancelled=false;
   let yaw=.72, pitch=.52, zoom=1, target=[0,4,0], hover=null, drag=null, faces=[], frame=0, W=1,H=1, scale=1, basis, previewAnchor=null, pinned=false, lineStart=null, lineEnd=null, rotationPivot=null;
   let clipboard=null,pasteState=null,mirrorOn=false,mirrorAxis=0,mirrorPlane=0;
+  let selectionMode='box',layerAxis=1;
   const SELECTION_DEBOUNCE_MS=350;
   let lastSelectionAt=-Infinity;
   const key=(x,y,z)=>x+','+y+','+z;
@@ -144,6 +145,9 @@
     $('sizeSection').style.display=tool==='add'?'':'none';
     $('fillSection').hidden=tool!=='fill';
     $('selectionSection').hidden=tool!=='select';
+    $('selectionMode').value=selectionMode;
+    $('boxOptions').hidden=selectionMode!=='box';$('layerOptions').hidden=selectionMode==='box';
+    $('layerNote').textContent=selectionMode==='layer'?'Clique em um voxel para selecionar toda a camada nesse eixo.':'Clique em um voxel para selecionar apenas a cor dele na camada.';
     $('fillLayer').classList.toggle('active',fillMode==='layer');$('fillColor').classList.toggle('active',fillMode==='color');
     $('fillNote').textContent=fillMode==='layer'?'Clique em uma face para adicionar uma camada ou no chão dentro de uma borda fechada.':'Clique para recolorir uma região conectada da mesma cor.';
     $('shapes').innerHTML='';
@@ -161,7 +165,7 @@
     $('palette').innerHTML='';
     colors.forEach(c=>{const b=document.createElement('button');b.className='swatch'+(color===c?' active':'');b.style.background=c;b.title=c;b.onclick=()=>chooseColor(c);$('palette').append(b);});
     $('hexLabel').textContent=color.toUpperCase();$('customColor').value=color;
-    const hints={add:'Clique para colocar · fixe formas para redimensionar',remove:'Clique ou arraste sobre os voxels para remover',select:'Clique ou arraste um retângulo · Shift adiciona à seleção',move:'Arraste a seleção ou os puxadores coloridos',paint:'Clique ou arraste para pintar',fill:fillMode==='layer'?'Clique em uma face ou dentro de uma área fechada':'Clique para preencher a região da mesma cor',line:'Clique no início e no fim da linha · Esc cancela'};
+    const hints={add:'Clique para colocar · fixe formas para redimensionar',remove:'Clique ou arraste sobre os voxels para remover',select:selectionMode==='box'?'Clique ou arraste um retângulo · Shift adiciona à seleção':'Clique em um voxel para selecionar a camada · Shift adiciona',move:'Arraste a seleção ou os puxadores coloridos',paint:'Clique ou arraste para pintar',fill:fillMode==='layer'?'Clique em uma face ou dentro de uma área fechada':'Clique para preencher a região da mesma cor',line:'Clique no início e no fim da linha · Esc cancela'};
     $('hint').textContent=hints[tool];status();historyUI();placementUI();
   }
   function chooseColor(c){color=c;renderUI();invalidate();}
@@ -745,6 +749,9 @@
     updateHover(p);
     const f=pick(p);
     if(tool==='select'){
+      if(selectionMode!=='box'){
+        selectLayer(f,e.shiftKey,e.ctrlKey||e.metaKey);return;
+      }
       drag={type:'marquee',start:p,last:p,hit:f,shift:e.shiftKey,subtract:e.ctrlKey||e.metaKey};return;
     }
     if(f&&renderFactor>1&&tool!=='add'&&tool!=='line'){
@@ -859,6 +866,27 @@
     if(selected.size&&(area||d.hit))lastSelectionAt=performance.now();
     selectionChanged();status();invalidate();
   }
+  async function selectLayer(f,shift,subtract){
+    if(!f||busy)return;
+    if(renderFactor>1){$('hint').textContent='Aproxime o zoom para escolher a camada exata.';return;}
+    const axis=layerAxis,coordinate=f.p[axis],wanted=vox.get(f.k);
+    const next=shift||subtract?new Set(selected):new Set();
+    const large=vox.size>100000;let scanned=0;
+    if(large){busy=true;cancelled=false;setBusy(true);}
+    try{
+      for(const [id,chunk] of vox.chunks){
+        if(Number(id.split(',')[axis])!==Math.floor(coordinate/16))continue;
+        for(const [k,c] of chunk.data){
+          if(pos(k)[axis]===coordinate&&(selectionMode!=='layerColor'||c===wanted)){
+            if(subtract)next.delete(k);else next.add(k);
+          }
+          if(large&&++scanned%25000===0){await new Promise(r=>setTimeout(r,0));if(cancelled)return;}
+        }
+      }
+      selected=next;rotationPivot=null;selectionChanged();lastSelectionAt=performance.now();
+    }catch(err){flash('Não foi possível selecionar a camada.');}
+    finally{if(large){busy=false;cancelled=false;setBusy(false);}refresh();}
+  }
   function endDrag(){
     if(drag?.type==='marquee')finishMarquee(drag);
     if((drag?.type==='move'||drag?.type==='moveAxis')&&drag.delta.some(Boolean)){
@@ -889,6 +917,8 @@
   $('confirmShape').onclick=confirmShape;$('cancelShape').onclick=cancelShape;
   $('fillLayer').onclick=()=>{fillMode='layer';renderUI();};
   $('fillColor').onclick=()=>{fillMode='color';renderUI();};
+  $('selectionMode').onchange=e=>{selectionMode=e.target.value;lastSelectionAt=-Infinity;renderUI();};
+  $('layerAxis').onchange=e=>{layerAxis=Number(e.target.value);};
   $('copySelection').onclick=copySelection;$('cutSelection').onclick=cutSelection;$('pasteSelection').onclick=startPaste;
   $('mirrorEnabled').onchange=e=>{
     mirrorOn=e.target.checked;$('mirrorSettings').hidden=!mirrorOn;
@@ -953,7 +983,7 @@
   };
   document.addEventListener('keydown',e=>{
     if(busy){if(e.key==='Escape')cancelled=true;return;}
-    if(['INPUT','TEXTAREA'].includes(document.activeElement.tagName))return;
+    if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName))return;
     if(pasteState&&e.key==='Escape'){
       pasteState=null;flash('Colagem cancelada.');invalidate();renderUI();return;
     }
