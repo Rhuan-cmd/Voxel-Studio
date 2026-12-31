@@ -25,6 +25,7 @@
       <div class="view-controls"><button id="zoomIn" title="Aproximar">+</button><button id="zoomOut" title="Afastar">−</button></div>
       <div class="view-hint" id="hint"></div>
       <button id="stopWork" class="quiet stop-work" hidden>Interromper operação</button>
+      <div id="toast" class="toast" role="status" hidden></div>
       <div class="axis-key" id="axisKey"></div>
     </section>
     <aside class="inspector">
@@ -41,6 +42,15 @@
         <h2>Modo de seleção</h2>
         <label class="toggle-row">Somente visíveis <input type="checkbox" id="visibleOnly" checked><span class="switch"></span></label>
         <p class="note">Desative para selecionar também voxels atrás da superfície.</p>
+      </div>
+      <div class="inspector-section" id="clipboardSection" hidden>
+        <h2>Área de transferência</h2>
+        <div class="clipboard-actions">
+          <button id="copySelection" title="Ctrl+C">Copiar</button>
+          <button id="cutSelection" title="Ctrl+X">Recortar</button>
+          <button id="pasteSelection" title="Ctrl+V">Colar</button>
+        </div>
+        <p class="note">Ao colar, mova a prévia e clique para posicionar.</p>
       </div>
       <div class="inspector-section" id="positionSection" hidden>
         <h2>Posição da seleção</h2>
@@ -64,6 +74,15 @@
         <label class="custom-color"><input type="color" id="customColor" value="#e99069"><span>Cor personalizada</span></label>
       </div>
       <div class="inspector-section">
+        <h2>Simetria</h2>
+        <label class="toggle-row">Espelho <input type="checkbox" id="mirrorEnabled"><span class="switch"></span></label>
+        <div id="mirrorSettings" hidden>
+          <label class="mirror-field">Eixo <select id="mirrorAxis"><option value="0">X</option><option value="1">Y</option><option value="2">Z</option></select></label>
+          <label class="mirror-field">Plano <input id="mirrorPlane" type="number" step="0.5" value="0"></label>
+          <p class="note">Reflete as edições em torno deste plano.</p>
+        </div>
+      </div>
+      <div class="inspector-section">
         <h2>Visualização</h2>
         <label class="toggle-row">Grade <input type="checkbox" id="grid" checked><span class="switch"></span></label>
         <label class="toggle-row">Contornos <input type="checkbox" id="edges" checked><span class="switch"></span></label>
@@ -76,6 +95,7 @@
   <script src="voxel-rotate.js"></script>
   <script src="voxel-visible.js"></script>
   <script src="voxel-mesh.js"></script>
+  <script src="voxel-mirror.js"></script>
   <script src="vox-format.js"></script>
   <script src="editor.js"></script>
 </body>

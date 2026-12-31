@@ -23,6 +23,8 @@ Abra `index.html` no navegador. A cena inicial é um exemplo editável. Use **No
 - Use o botão direito e arraste para orbitar, o botão do meio para deslocar a visão e a roda para zoom. Shift+F centraliza a cena.
 - Os botões **X**, **Y** e **Z** no canto superior direito mostram o objeto alinhado ao eixo. Y mostra a vista de cima. Clique novamente no mesmo eixo para ver o lado oposto.
 - Ctrl+Z desfaz e Ctrl+Y refaz alterações.
+- Ctrl+C copia a seleção, Ctrl+X recorta e Ctrl+V inicia a colagem. Mova a prévia e clique para posicionar ou pressione Enter para confirmar. Escape cancela. A colagem exige espaço livre.
+- Em **Simetria → Espelho**, escolha X, Y ou Z e a posição do plano. O plano aceita passos de 0,5 voxel. Adições, remoções, pintura, preenchimento e transformações são refletidos no eixo escolhido.
 
 ## Arquivos
 

@@ -33,10 +33,29 @@
   const colors=['#e99069','#f2c879','#e8d8ad','#ce6659','#a45454','#775367','#55b9ab','#398c91','#386a80','#6488bd','#796fa8','#b27eb0','#8cb76f','#527e62','#344d4a','#f3ede0','#9c9eaa','#505563'];
   let tool='add', shape='block', dims=[1,1,1], linked=false, fillMode='layer', color=colors[0], vox=new VoxelStore(), selected=new Set(), undoStack=[], redoStack=[], busy=false, cancelled=false;
   let yaw=.72, pitch=.52, zoom=1, target=[0,4,0], hover=null, drag=null, faces=[], frame=0, W=1,H=1, scale=1, basis, previewAnchor=null, pinned=false, lineStart=null, lineEnd=null, rotationPivot=null;
+  let clipboard=null,pasteState=null,mirrorOn=false,mirrorAxis=0,mirrorPlane=0;
   const key=(x,y,z)=>x+','+y+','+z;
   const pos=k=>k.split(',').map(Number);
   function* pointsOf(keys){for(const k of keys)yield pos(k);}
-  const put=(x,y,z,c)=>vox.set(key(x,y,z),c);
+  const reflected=p=>reflectVoxel(p,mirrorAxis,mirrorPlane);
+  function put(x,y,z,c){
+    vox.set(key(x,y,z),c);
+    if(mirrorOn)vox.set(key(...reflected([x,y,z])),c);
+  }
+  function eraseVoxel(k){
+    vox.delete(k);if(mirrorOn)vox.delete(key(...reflected(pos(k))));
+  }
+  function paintVoxel(k,c){
+    if(vox.has(k))vox.set(k,c);
+    if(mirrorOn){const other=key(...reflected(pos(k)));if(vox.has(other))vox.set(other,c);}
+  }
+  function mirrorTransform(original,next){
+    if(!mirrorOn)return;
+    const entries=[...next].map(k=>[k,vox.get(k)]);
+    for(const k of original.selected)vox.delete(key(...reflected(pos(k))));
+    for(const [k,c] of entries)vox.set(key(...reflected(pos(k))),c);
+    for(const [k,c] of entries)vox.set(k,c);
+  }
   const dirs=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
   const add=(a,b)=>a.map((v,i)=>v+b[i]);
   const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
@@ -71,7 +90,7 @@
     }
     target=[0,4,0];zoom=1;yaw=.72;pitch=.52;previewAnchor=null;
   }
-  function setTool(t){tool=t;hover=null;previewAnchor=null;pinned=false;lineStart=null;lineEnd=null;rotationPivot=null;renderUI();invalidate();}
+  function setTool(t){tool=t;hover=null;previewAnchor=null;pinned=false;lineStart=null;lineEnd=null;pasteState=null;rotationPivot=null;renderUI();invalidate();}
   function placementUI(){$('placement').hidden=!pinned;}
   async function commitPoints(points,volume,fitAfter=true){
     if(busy)return;
@@ -81,7 +100,7 @@
     let count=0,completed=false;
     try{
       for(const q of points){
-        put(...q,paintColor);
+        put(q[0],q[1],q[2],q[3]||paintColor);
         if(large&&++count%25000===0){
           $('status').textContent=count.toLocaleString('pt-BR')+' voxels processados';
           await new Promise(resolve=>setTimeout(resolve,0));
@@ -96,6 +115,7 @@
       busy=false;cancelled=false;if(large)setBusy(false);
       pinned=false;previewAnchor=null;lineStart=null;lineEnd=null;if(large&&completed&&fitAfter)fit();refresh();
     }
+    return completed;
   }
   function setBusy(on){
     document.querySelector('.topbar').inert=on;
@@ -104,6 +124,7 @@
     $('shapeSection').inert=on;$('colorSection').inert=on;
     $('rotateSection').inert=on;
     $('positionSection').inert=on;$('selectionSection').inert=on;
+    $('clipboardSection').inert=on;$('mirrorEnabled').disabled=on;$('mirrorSettings').inert=on;
     document.querySelectorAll('.dim input,#lock,#confirmShape').forEach(el=>el.disabled=on);
     $('cancelShape').textContent=on?'Interromper':'Cancelar';
     $('stopWork').hidden=!on;
@@ -152,12 +173,72 @@
     $('status').textContent=vox.size.toLocaleString('pt-BR')+' voxels';
     $('selectionStatus').textContent=selected.size?selected.size.toLocaleString('pt-BR')+' selecionado(s)':'Nenhuma seleção';
     $('rotateSection').hidden=!selected.size||!['select','move'].includes(tool);
+    $('clipboardSection').hidden=!clipboard&&!['select','move'].includes(tool);
+    $('copySelection').disabled=!selected.size;$('cutSelection').disabled=!selected.size;
+    $('pasteSelection').disabled=!clipboard;
     const showPosition=selected.size>0&&['select','move'].includes(tool);
     $('positionSection').hidden=!showPosition;
     if(showPosition){
       const b=bounds(pointsOf(selected));
       document.querySelectorAll('#positionInputs input').forEach((el,i)=>el.value=b.min[i]);
     }
+  }
+  let toastTimer=0;
+  function flash(message){
+    $('toast').textContent=message;$('toast').hidden=false;
+    clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,2600);
+  }
+  function copySelection(){
+    if(busy||!selected.size){flash('Selecione voxels para copiar.');return false;}
+    clipboard={vox:vox.clone(),keys:new Set(selected),bounds:bounds(pointsOf(selected))};
+    status();flash(selected.size.toLocaleString('pt-BR')+' voxel(s) copiado(s).');return true;
+  }
+  async function deleteSelection(){
+    if(busy||!selected.size)return;
+    const large=selected.size>100000,oldRedo=redoStack;
+    remember();const previous=undoStack[undoStack.length-1];
+    if(large){busy=true;cancelled=false;setBusy(true);}
+    let count=0;
+    try{
+      for(const k of selected){
+        eraseVoxel(k);
+        if(large&&++count%25000===0){await new Promise(r=>setTimeout(r,0));if(cancelled)break;}
+      }
+      if(cancelled&&large){undoStack.pop();redoStack=oldRedo;restore(previous);}
+      else{selected.clear();selectionChanged();rotationPivot=null;}
+    }catch(err){undoStack.pop();redoStack=oldRedo;restore(previous);flash('Não foi possível remover a seleção.');}
+    finally{if(large){busy=false;cancelled=false;setBusy(false);}refresh();}
+  }
+  async function cutSelection(){
+    if(copySelection())await deleteSelection();
+  }
+  function startPaste(){
+    if(busy||!clipboard){flash('Copie uma seleção primeiro.');return;}
+    const {min,size}=clipboard.bounds;
+    pinned=false;previewAnchor=null;lineStart=null;lineEnd=null;
+    pasteState={anchor:[min[0]+size[0]+1,min[1],min[2]]};
+    $('hint').textContent='Mova a prévia e clique para colar · Enter confirma · Esc cancela';
+    invalidate();
+  }
+  function* pastedPoints(anchor){
+    const min=clipboard.bounds.min;
+    for(const k of clipboard.keys){
+      const p=pos(k).map((v,i)=>v-min[i]+anchor[i]);
+      yield [...p,clipboard.vox.get(k)];
+    }
+  }
+  async function placePaste(){
+    if(busy||!pasteState||!clipboard)return;
+    const anchor=[...pasteState.anchor],source=clipboard;
+    for(const p of pastedPoints(anchor)){
+      const k=key(...p.slice(0,3)),other=mirrorOn?key(...reflected(p.slice(0,3))):null;
+      if(vox.has(k)||(other&&vox.has(other))){flash('Há voxels no destino. Mova a prévia para uma área livre.');return;}
+    }
+    const done=await commitPoints(pastedPoints(anchor),source.keys.size,false);
+    if(!done)return;
+    selected=new Set();
+    for(const p of pastedPoints(anchor))selected.add(key(...p.slice(0,3)));
+    selectionChanged();pasteState=null;setTool('select');flash('Seleção colada.');
   }
   async function rotateSelection(axis,turn){
     if(busy||!selected.size)return;
@@ -172,9 +253,12 @@
     if(large){busy=true;cancelled=false;setBusy(true);}
     const pause=()=>new Promise(resolve=>setTimeout(resolve,0));
     try{
+      const allowed=mirrorOn?new Set(selected):selected;
+      if(mirrorOn)for(const k of selected)allowed.add(key(...reflected(pos(k))));
       for(const k of selected){
         const dest=destination(k);
-        if(vox.has(dest)&&!selected.has(dest)){
+        const other=mirrorOn?key(...reflected(pos(dest))):null;
+        if((vox.has(dest)&&!allowed.has(dest))||(other&&vox.has(other)&&!allowed.has(other))){
           alert('A operação de '+action+' atingiria voxels fora da seleção. Escolha uma área livre.');return;
         }
         if(large&&++count%25000===0){await pause();if(cancelled)return;}
@@ -192,6 +276,7 @@
         if(large&&++count%25000===0){await pause();if(cancelled)break;}
       }
       if(cancelled&&large){undoStack.pop();redoStack=oldRedo;restore(previous);return;}
+      mirrorTransform(previous,next);
       selected=next;selectionChanged();rotationPivot=pivotAfter;
     }catch(err){
       if(previous){undoStack.pop();redoStack=oldRedo;restore(previous);}
@@ -300,6 +385,10 @@
   }
   let previewLayer=null;
   function drawGhost(ctx,map,opacity,edgeWidth){
+    if(mirrorOn){
+      map=new Map(map);
+      for(const [k,c] of [...map])map.set(key(...reflected(pos(k))),c);
+    }
     const list=makeFaces(map);
     if(!$('edges').checked){
       const canvas=$('canvas');
@@ -456,11 +545,23 @@
     rebuildFaces();
     $('detailLabel').textContent=renderFactor===1?'Visão 3D':'Visão 3D · detalhe 1/'+renderFactor;
     drawScene(ctx);
-    if(tool==='add'&&previewAnchor){
+    if(mirrorOn)drawMirrorPlane(ctx);
+    if(pasteState&&clipboard){
+      if(clipboard.keys.size<=100000){
+        const ghost=new Map();for(const p of pastedPoints(pasteState.anchor))ghost.set(key(...p.slice(0,3)),p[3]);
+        drawGhost(ctx,ghost,.65,1);
+      }else{
+        drawBox(ctx,pasteState.anchor,clipboard.bounds.size);
+        if(mirrorOn){const a=reflected(pasteState.anchor),axis=mirrorAxis;a[axis]-=clipboard.bounds.size[axis]-1;drawBox(ctx,a,clipboard.bounds.size);}
+      }
+    }else if(tool==='add'&&previewAnchor){
       if(dims.reduce((a,b)=>a*b,1)<=100000){
         const ghostMap=new Map();for(const p of shapePoints(previewAnchor,dims))ghostMap.set(key(...p),color);
         drawGhost(ctx,ghostMap,.58,1);
-      }else drawBox(ctx,previewAnchor,dims);
+      }else{
+        drawBox(ctx,previewAnchor,dims);
+        if(mirrorOn){const a=reflected(previewAnchor);a[mirrorAxis]-=dims[mirrorAxis]-1;drawBox(ctx,a,dims);}
+      }
       if(pinned)drawHandles(ctx,previewAnchor,dims);
     } else if(tool==='line'&&lineEnd){
       const start=lineStart||lineEnd,steps=lineLength(start,lineEnd);
@@ -483,6 +584,13 @@
     return found?{min,size:max.map((v,i)=>v-min[i]+1)}:null;
   }
   function corners(a,d){return Array.from({length:8},(_,i)=>a.map((v,j)=>v+((i>>j)&1)*d[j]));}
+  function drawMirrorPlane(ctx){
+    const axes=[0,1,2].filter(i=>i!==mirrorAxis),r=Math.max(W,H)/scale*.28;
+    const points=[[0,0],[1,0],[1,1],[0,1]].map(([a,b])=>{
+      const p=[...target];p[mirrorAxis]=mirrorPlane;p[axes[0]]+=(a*2-1)*r;p[axes[1]]+=(b*2-1)*r;return project(p);
+    });
+    ctx.save();path(ctx,points);ctx.strokeStyle='#ffad8299';ctx.lineWidth=1.2;ctx.setLineDash([6,5]);ctx.stroke();ctx.restore();
+  }
   function drawBox(ctx,a,d){
     const c=corners(a,d).map(project);
     for(let i=0;i<8;i++)for(let j=0;j<3;j++)if(!(i&(1<<j)))line(ctx,c[i],c[i|(1<<j)],'#ffad82',1.5);
@@ -561,7 +669,10 @@
   }
   function updateHover(p){
     hover=pick(p);
-    if(tool==='add'&&!pinned){
+    if(pasteState&&clipboard){
+      const base=hover?add(hover.p,hover.n):plane(p,0).map(Math.floor),s=clipboard.bounds.size;
+      pasteState.anchor=[base[0]-Math.floor(s[0]/2),Math.max(0,base[1]),base[2]-Math.floor(s[2]/2)];
+    }else if(tool==='add'&&!pinned){
       const base=hover?add(hover.p,hover.n):plane(p,0).map(Math.floor);
       previewAnchor=[base[0]-Math.floor(dims[0]/2),Math.max(0,base[1]),base[2]-Math.floor(dims[2]/2)];
     }
@@ -571,23 +682,37 @@
     }
     invalidate();
   }
-  function flood(f){
+  async function flood(f){
     const old=vox.get(f.k);if(old===color)return;
-    remember();const queue=[f.p],seen=new Set();
-    while(queue.length){const p=queue.pop(),k=key(...p);if(seen.has(k)||vox.get(k)!==old)continue;seen.add(k);vox.set(k,color);for(const d of dirs)queue.push(add(p,d));}
-    refresh();
+    const source=vox.clone(),oldRedo=redoStack;remember();const previous=undoStack[undoStack.length-1];
+    const queue=[f.p],seen=new Set([f.k]);let count=0;
+    busy=true;cancelled=false;setBusy(true);
+    try{
+      while(queue.length){
+        const p=queue.pop(),k=key(...p);paintVoxel(k,color);
+        for(const d of dirs){const q=add(p,d),id=key(...q);if(!seen.has(id)&&source.get(id)===old){seen.add(id);queue.push(q);}}
+        if(++count%25000===0){await new Promise(r=>setTimeout(r,0));if(cancelled)break;}
+      }
+      if(cancelled){undoStack.pop();redoStack=oldRedo;restore(previous);}
+    }catch(err){undoStack.pop();redoStack=oldRedo;restore(previous);flash('Não foi possível preencher a região.');}
+    finally{busy=false;cancelled=false;setBusy(false);refresh();}
   }
   function fillLayer(f,p){
-    if(f){commitPoints(layerOnFace(vox,f),Infinity,false);return;}
+    const source=mirrorOn?vox.clone():vox;
+    if(f){commitPoints(layerOnFace(source,f),Infinity,false);return;}
     if(Math.abs(basis.depth[1])<1e-6){$('hint').textContent='Use a vista Y para preencher o chão.';return;}
     const q=plane(p,0).map(Math.floor);q[1]=0;
     if(vox.has(key(...q)))return;
-    commitPoints(enclosedGround(vox,q),Infinity,false);
+    commitPoints(enclosedGround(source,q),Infinity,false);
   }
   function editAt(p){
     const f=pick(p);if(!f)return;
-    if(tool==='remove'){vox.delete(f.k);if(selected.delete(f.k)){rotationPivot=null;selectionChanged();}}
-    if(tool==='paint')vox.set(f.k,color);
+    if(tool==='remove'){
+      eraseVoxel(f.k);
+      if(selected.delete(f.k)){rotationPivot=null;selectionChanged();}
+      if(mirrorOn&&selected.delete(key(...reflected(f.p)))){rotationPivot=null;selectionChanged();}
+    }
+    if(tool==='paint')paintVoxel(f.k,color);
     status();invalidate();
   }
   function coords(e){const r=$('canvas').getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top];}
@@ -598,6 +723,7 @@
     const p=coords(e);canvas.setPointerCapture(e.pointerId);
     if(e.button===2||e.button===1){drag={type:e.button===2?'orbit':'pan',start:p,last:p,yaw,pitch,target:[...target]};return;}
     if(e.button!==0)return;
+    if(pasteState){updateHover(p);placePaste();return;}
     if(tool==='add'&&previewAnchor&&pinned){
       const hp=handlePoints(previewAnchor,dims).findIndex(h=>Math.hypot(h[0]-p[0],h[1]-p[1])<11);
       if(hp>=0){drag={type:'resize',axis:hp,start:p,dims:[...dims],anchor:[...previewAnchor]};return;}
@@ -679,11 +805,16 @@
       if(c===undefined)vox.delete(k);else vox.set(k,c);
     }
     drag.delta=delta;drag.touched=new Set(drag.original.selected);selected=new Set();
-    for(const k of drag.original.selected)vox.delete(k);
+    for(const k of drag.original.selected){
+      vox.delete(k);
+      if(mirrorOn)drag.touched.add(key(...reflected(pos(k))));
+    }
     for(const k of drag.original.selected){
       const dest=key(...add(pos(k),delta));
       vox.set(dest,drag.original.vox.get(k));drag.touched.add(dest);selected.add(dest);
+      if(mirrorOn)drag.touched.add(key(...reflected(pos(dest))));
     }
+    mirrorTransform(drag.original,selected);
     selectionChanged();
     status();invalidate();
   }
@@ -719,7 +850,9 @@
   }
   function endDrag(){
     if(drag?.type==='marquee')finishMarquee(drag);
-    if((drag?.type==='move'||drag?.type==='moveAxis')&&drag.delta.some(Boolean)){undoStack.push(drag.original);if(undoStack.length>60)undoStack.shift();redoStack=[];historyUI();}
+    if((drag?.type==='move'||drag?.type==='moveAxis')&&drag.delta.some(Boolean)){
+      undoStack.push(drag.original);if(undoStack.length>60)undoStack.shift();redoStack=[];historyUI();invalidate();
+    }
     const resized=drag?.type==='resize';drag=null;if(resized)invalidate();
   }
   canvas.addEventListener('pointerup',endDrag);canvas.addEventListener('pointercancel',endDrag);
@@ -745,6 +878,17 @@
   $('confirmShape').onclick=confirmShape;$('cancelShape').onclick=cancelShape;
   $('fillLayer').onclick=()=>{fillMode='layer';renderUI();};
   $('fillColor').onclick=()=>{fillMode='color';renderUI();};
+  $('copySelection').onclick=copySelection;$('cutSelection').onclick=cutSelection;$('pasteSelection').onclick=startPaste;
+  $('mirrorEnabled').onchange=e=>{
+    mirrorOn=e.target.checked;$('mirrorSettings').hidden=!mirrorOn;
+    flash(mirrorOn?'Espelho ativado.':'Espelho desativado.');invalidate();
+  };
+  $('mirrorAxis').onchange=e=>{mirrorAxis=Number(e.target.value);invalidate();};
+  $('mirrorPlane').onchange=e=>{
+    const n=e.target.value.trim()===''?NaN:Number(e.target.value);
+    if(!Number.isSafeInteger(n*2)){e.target.value=mirrorPlane;flash('Use um plano em passos de 0,5.');return;}
+    mirrorPlane=n;invalidate();
+  };
   $('stopWork').onclick=()=>{cancelled=true;};
   $('customColor').oninput=e=>chooseColor(e.target.value);
   $('grid').onchange=invalidate;$('edges').onchange=invalidate;
@@ -799,15 +943,27 @@
   document.addEventListener('keydown',e=>{
     if(busy){if(e.key==='Escape')cancelled=true;return;}
     if(['INPUT','TEXTAREA'].includes(document.activeElement.tagName))return;
+    if(pasteState&&e.key==='Escape'){
+      pasteState=null;flash('Colagem cancelada.');invalidate();renderUI();return;
+    }
+    if(pasteState&&e.key==='Enter'){e.preventDefault();placePaste();return;}
     if(tool==='line'&&e.key==='Escape'){lineStart=null;lineEnd=null;$('hint').textContent='Clique no início e no fim da linha · Esc cancela';invalidate();return;}
     if(pinned&&e.key==='Enter'){e.preventDefault();confirmShape();return;}
     if(pinned&&e.key==='Escape'){cancelShape();return;}
-    if(e.ctrlKey||e.metaKey){if(e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo();}else if(e.key.toLowerCase()==='y'){e.preventDefault();redo();}return;}
+    if(e.ctrlKey||e.metaKey){
+      const k=e.key.toLowerCase();
+      if(k==='c'){e.preventDefault();copySelection();}
+      else if(k==='x'){e.preventDefault();cutSelection();}
+      else if(k==='v'){e.preventDefault();startPaste();}
+      else if(k==='z'){e.preventDefault();e.shiftKey?redo():undo();}
+      else if(k==='y'){e.preventDefault();redo();}
+      return;
+    }
     const k=e.key.toUpperCase(),t=toolDefs.find(t=>t[2]===k);
     if(k==='F'&&e.shiftKey){fit();return;}
     if(t)setTool(t[0]);
     else if(k==='ESCAPE'){selected.clear();selectionChanged();previewAnchor=null;refresh();}
-    else if((k==='DELETE'||k==='BACKSPACE')&&selected.size){e.preventDefault();remember();for(const id of selected)vox.delete(id);selected.clear();selectionChanged();refresh();}
+    else if((k==='DELETE'||k==='BACKSPACE')&&selected.size){e.preventDefault();deleteSelection();}
   });
   sample();renderUI();new ResizeObserver(resize).observe($('viewport'));resize();
 })();

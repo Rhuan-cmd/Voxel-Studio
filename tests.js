@@ -6,6 +6,7 @@ const {layerOnFace,enclosedGround}=require('./voxel-fill.js');
 const {rotatePoint}=require('./voxel-rotate.js');
 const {frontKeysInRect}=require('./voxel-visible.js');
 const {mergeFaces}=require('./voxel-mesh.js');
+const {reflectVoxel}=require('./voxel-mirror.js');
 const store=new VoxelStore();
 store.set('0,0,0','#ff0000').set('16,0,0','#00ff00');
 const copy=store.clone();
@@ -64,4 +65,10 @@ for(let x=0;x<16;x++)for(let z=0;z<16;z++)plane.push({
 assert.equal(mergeFaces(plane).length,1);
 const split=mergeFaces(plane,16,new Set(['0,0,0']));
 assert(split.some(f=>f.selected)&&split.some(f=>!f.selected));
+for(let axis=0;axis<3;axis++)for(const plane of [-3,-.5,0,2.5]){
+  const p=[-4,2,9],q=reflectVoxel(p,axis,plane);
+  assert.deepEqual(reflectVoxel(q,axis,plane),p);
+}
+assert.deepEqual(reflectVoxel([0,1,2],0,0),[-1,1,2]);
+assert.throws(()=>reflectVoxel([0,0,0],0,.1));
 console.log('Testes de armazenamento, VOX, preenchimento e rotação passaram.');
